@@ -1,0 +1,27 @@
+name: gemini-live-duplex-copilot
+
+on:
+  push:
+    paths:
+      - "apps/gemini-live-duplex-copilot/**"
+      - ".github/workflows/gemini-live-duplex-copilot.yml"
+  pull_request:
+    paths:
+      - "apps/gemini-live-duplex-copilot/**"
+      - ".github/workflows/gemini-live-duplex-copilot.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/gemini-live-duplex-copilot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run build
+      - run: bun run eval -- --mode mock
