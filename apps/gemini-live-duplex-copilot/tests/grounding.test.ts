@@ -40,6 +40,15 @@ describe("clause-grounding scorer", () => {
     expect(score.pass).toBe(false);
   });
 
+  test("fails when only the trailing-twelve phrase is quoted with a wrong dollar amount", () => {
+    const score = scoreClauseGrounding({
+      visibleClauseIds: ["indemnity-cap"],
+      answer: "The cap is $900,000 based on trailing twelve months.",
+    });
+    expect(score.quotedActual).toBe(false);
+    expect(score.pass).toBe(false);
+  });
+
   test("fails if indemnity is not in the captured 1 FPS frame", () => {
     const score = scoreClauseGrounding({
       visibleClauseIds: ["payment-terms"],

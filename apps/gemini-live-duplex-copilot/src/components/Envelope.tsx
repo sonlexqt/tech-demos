@@ -4,7 +4,9 @@ import {
   CUSTOMER,
   DOCUMENT_TITLE,
   ENVELOPE_ID,
+  FIELD_BY_ID,
   FIELDS,
+  isFieldId,
   PROVIDER,
   SIGNER_INITIALS,
   SIGNER_NAME,
@@ -86,7 +88,13 @@ const Envelope = forwardRef<EnvelopeApi, Props>(function Envelope(
       ctx.fillStyle = "#1c1730";
       ctx.font = "18px Georgia, serif";
       const view = snapshotViewport(measure(stage));
-      const lines = view.visibleText.split("\n");
+      const fieldLines = view.visibleFieldIds.flatMap((id) => {
+        if (!isFieldId(id)) return [];
+        const field = FIELD_BY_ID[id];
+        const filled = values[id].trim();
+        return [`FIELD ${id} ${field.label}: ${filled ? filled : "(empty, required)"}`];
+      });
+      const lines = `${view.visibleText}\n${fieldLines.join("\n")}`.split("\n");
       let y = 36;
       ctx.font = "bold 20px Georgia, serif";
       ctx.fillText("Lumin Sign fixture · 1 FPS viewport", 32, y);

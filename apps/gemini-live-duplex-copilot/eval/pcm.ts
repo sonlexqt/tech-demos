@@ -64,7 +64,8 @@ export function wavToPcm16(wav: Uint8Array): { samples: Int16Array; sampleRate: 
     if (id === "data") {
       const start = offset + 8;
       if (bits !== 16) throw new Error(`Need 16-bit PCM, got ${bits}`);
-      const raw = new Int16Array(wav.buffer, wav.byteOffset + start, size / 2);
+      const available = Math.min(size, wav.length - start);
+      const raw = new Int16Array(wav.buffer, wav.byteOffset + start, Math.floor(available / 2));
       if (channels === 1) return { samples: raw.slice(), sampleRate };
       const mono = new Int16Array(raw.length / channels);
       for (let i = 0; i < mono.length; i += 1) mono[i] = raw[i * channels];
@@ -77,13 +78,21 @@ export function wavToPcm16(wav: Uint8Array): { samples: Int16Array; sampleRate: 
 
 /** Prefer espeak-ng; fall back to a voiced-ish tone so the live harness still streams PCM. */
 export function synthesizePcm16k(text: string): Int16Array {
-  const espeak = spawnSync("espeak-ng", ["-s", "145", "-v", "en-us", "-w", "/dev/stdout", text], {
+  const wavPath = join(tmpdir(), `duplex-espeak-${Math.random().toString(36).slice(2)}.wav`);
+  const espeak = spawnSync("espeak-ng", ["-s", "145", "-v", "en-us", "-w", wavPath, text], {
     encoding: "buffer",
     maxBuffer: 10_000_000,
   });
-  if (espeak.status === 0 && espeak.stdout && espeak.stdout.length > 44) {
-    const { samples, sampleRate } = wavToPcm16(new Uint8Array(espeak.stdout));
-    return resampleLinear(samples, sampleRate, AUDIO_IN_HZ);
+  if (espeak.status === 0) {
+    try {
+      const wav = readFileSync(wavPath);
+      if (wav.length > 44) {
+        const { samples, sampleRate } = wavToPcm16(wav);
+        return resampleLinear(samples, sampleRate, AUDIO_IN_HZ);
+      }
+    } catch {
+      // fall through to tone
+    }
   }
   const samples = silencePcm16(Math.max(800, text.length * 60));
   const freq = 180;

@@ -1,4 +1,4 @@
-import { routeToolCall, newCallId } from "./tools";
+import { routeToolCall, newCallId, type ToolEffects } from "./tools";
 import type { CopilotEvent, ToolCall } from "./types";
 import { MODEL_ID } from "./types";
 
@@ -6,6 +6,7 @@ export type LiveConnectOptions = {
   audioElement: HTMLAudioElement;
   captureJpegBase64: () => Promise<string | null>;
   emit: (event: CopilotEvent) => void;
+  effects?: ToolEffects;
   getUserMedia?: (c: MediaStreamConstraints) => Promise<MediaStream>;
 };
 
@@ -71,17 +72,23 @@ export async function startLiveCopilot(opts: LiveConnectOptions): Promise<{
   });
 
   const clientAi = new GoogleGenAI({ apiKey: mint.authToken, apiVersion: "v1beta" });
-  const session = await clientAi.interactions.connect(
-    mint.interactionId,
-    {
-      transport: new InteractionWebRTCTransport({
-        mediaStream,
-        audioElement: opts.audioElement,
-      }),
-      api_version: "v1beta",
-    },
-    { timeout_ms: 30_000 },
-  );
+  let session: LiveSessionHandle;
+  try {
+    session = await clientAi.interactions.connect(
+      mint.interactionId,
+      {
+        transport: new InteractionWebRTCTransport({
+          mediaStream,
+          audioElement: opts.audioElement,
+        }),
+        api_version: "v1beta",
+      },
+      { timeout_ms: 30_000 },
+    );
+  } catch (err) {
+    for (const track of mediaStream.getTracks()) track.stop();
+    throw err;
+  }
 
   opts.emit({
     type: "status",
@@ -157,7 +164,7 @@ export async function startLiveCopilot(opts: LiveConnectOptions): Promise<{
             name: event.name ?? "",
             arguments: event.arguments ?? {},
           };
-          const result = routeToolCall(call);
+          const result = routeToolCall(call, opts.effects);
           if (!result.allowed && result.policyViolation) {
             opts.emit({ type: "policy", call, result });
           } else {

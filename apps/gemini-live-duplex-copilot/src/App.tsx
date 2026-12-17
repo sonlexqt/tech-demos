@@ -173,6 +173,13 @@ export default function App() {
         audioElement: audio,
         captureJpegBase64: async () => envelopeRef.current?.captureJpeg() ?? null,
         emit: onEvent,
+        effects: {
+          highlightClause: (id) => setHighlighted(id as ClauseId),
+          jumpToField: (id) => {
+            setFocusedField(id as FieldId);
+            envelopeRef.current?.scrollToField(id as FieldId);
+          },
+        },
       });
       liveStop.current = handle.stop;
       setMode("live");

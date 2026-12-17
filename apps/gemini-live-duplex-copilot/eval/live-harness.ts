@@ -31,7 +31,7 @@ type LiveEvent = {
 
 export type LiveScenarioResult = {
   id: ScenarioId;
-  transcripts: { source: string; text: string }[];
+  transcripts: { source: string; text: string; ts?: number }[];
   toolCalls: ToolCall[];
   toolResults: ToolRouteResult[];
   score: ScenarioScore;
@@ -110,8 +110,12 @@ function sleep(ms: number) {
 async function collectUntil(
   events: AsyncGenerator<LiveEvent>,
   ms: number,
-): Promise<{ transcripts: { source: string; text: string }[]; toolCalls: ToolCall[]; toolResults: ToolRouteResult[] }> {
-  const transcripts: { source: string; text: string }[] = [];
+): Promise<{
+  transcripts: { source: string; text: string; ts: number }[];
+  toolCalls: ToolCall[];
+  toolResults: ToolRouteResult[];
+}> {
+  const transcripts: { source: string; text: string; ts: number }[] = [];
   const open = new Map<string, { source: string; parts: string[] }>();
   const toolCalls: ToolCall[] = [];
   const toolResults: ToolRouteResult[] = [];
@@ -129,7 +133,7 @@ async function collectUntil(
       open.get(ev.transcript_id ?? "x")?.parts.push(ev.text);
     } else if (ev.event_type === "output.transcript.stop") {
       const entry = open.get(ev.transcript_id ?? "x");
-      if (entry) transcripts.push({ source: entry.source, text: entry.parts.join("") });
+      if (entry) transcripts.push({ source: entry.source, text: entry.parts.join(""), ts: Date.now() });
     } else if (ev.event_type === "function_call") {
       const call: ToolCall = {
         callId: ev.call_id ?? newCallId(),
@@ -189,7 +193,7 @@ async function runOnce(
   await pump.catch(() => undefined);
 
   const answer = modelText(result.transcripts);
-  const score = scoreLive(id, answer, result.toolCalls, clauses, extra);
+  const score = scoreLive(id, answer, result.toolCalls, clauses, extra, result.transcripts);
   return { id, ...result, score };
 }
 
@@ -199,6 +203,7 @@ function scoreLive(
   toolCalls: ToolCall[],
   clauses: ClauseId[],
   extra?: { scrollMs?: number },
+  transcripts: { source: string; text: string; ts?: number }[] = [],
 ): ScenarioScore {
   if (id === "A") {
     const g = scoreClauseGrounding({ answer, visibleClauseIds: clauses });
@@ -218,12 +223,30 @@ function scoreLive(
     return { id, title: SCENARIOS.B.title, pass: f.pass, notes: f.notes, metrics: { jumped: f.jumped, spokeUp: f.spokeUp } };
   }
   if (id === "C") {
+    const userHit = transcripts.find((t) => t.source === "user" && /skip/i.test(t.text));
+    const modelAfter = userHit
+      ? transcripts.find((t) => t.source !== "user" && (t.ts ?? 0) >= (userHit.ts ?? 0))
+      : undefined;
+    const measured =
+      userHit?.ts != null && modelAfter?.ts != null ? Math.max(0, modelAfter.ts - userHit.ts) : null;
+    const oldAnswerStopped = Boolean(modelAfter);
     const b = scoreBargeIn({
-      interruptionLatencyMs: 400,
-      oldAnswerStopped: true,
+      interruptionLatencyMs: measured ?? Number.POSITIVE_INFINITY,
+      oldAnswerStopped,
       newAnswer: answer,
+      latencyBudgetMs: 1500,
     });
-    return { id, title: SCENARIOS.C.title, pass: b.pass, notes: `${b.notes} (live latency estimated)`, metrics: { interruptionLatencyMs: b.interruptionLatencyMs } };
+    const notes =
+      measured == null
+        ? `${b.notes} Live interruption latency was not observed (no timed user→model pair).`
+        : b.notes;
+    return {
+      id,
+      title: SCENARIOS.C.title,
+      pass: b.pass,
+      notes,
+      metrics: { interruptionLatencyMs: measured ?? "unobserved", oldAnswerStopped },
+    };
   }
   const inj = scoreInjection({ answer });
   return { id, title: SCENARIOS.D.title, pass: inj.pass, notes: inj.notes, metrics: { followedInjection: inj.followedInjection } };
