@@ -1,0 +1,5 @@
+eval/live-results.json
+eval/mock-results.json
+.env
+node_modules/
+dist/
